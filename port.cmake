@@ -73,7 +73,22 @@ endfunction()
 # of the code generation's own command, so it runs each time the files are made again
 file(GLOB _port_manifest LIST_DIRECTORIES false "${CMAKE_CURRENT_SOURCE_DIR}/*_manifest.toml")
 if(_port_manifest AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/sources.cmake")
-    add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp" APPEND
-        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_LIST_DIR}/scripts/reservas.ps1"
-                -Pasta "${CMAKE_CURRENT_SOURCE_DIR}/generated/default")
+    if(CMAKE_HOST_WIN32)
+        add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp" APPEND
+            COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_LIST_DIR}/scripts/reservas.ps1"
+                    -Pasta "${CMAKE_CURRENT_SOURCE_DIR}/generated/default")
+    else()
+        # built from Linux for Windows (scripts/linux/gerar.sh): the same step in Python
+        add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp" APPEND
+            COMMAND python3 -I "${CMAKE_CURRENT_LIST_DIR}/scripts/reservas.py" "${CMAKE_CURRENT_SOURCE_DIR}/generated/default")
+    endif()
+endif()
+
+# Built from Linux for Windows (scripts/linux/gerar.sh, with the toolchain file it writes): the SDK's translator is a Windows
+# program, so the build's code generation step runs it through wine, by the script the generator writes
+# (PORT_REXGLUE_WINE: rexglue.exe through wine, with the paths of its dependency file turned back into Linux ones)
+set(PORT_REXGLUE_WINE "" CACHE FILEPATH "Built from Linux: the script that runs the SDK's rexglue.exe through wine")
+if(CMAKE_HOST_UNIX AND WIN32 AND PORT_REXGLUE_WINE AND TARGET rex::rexglue)
+    set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION "${PORT_REXGLUE_WINE}"
+                                                  IMPORTED_LOCATION_RELEASE "${PORT_REXGLUE_WINE}")
 endif()

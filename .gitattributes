@@ -1,0 +1,2 @@
+# the Linux generator: bash refuses a script with CRLF ("pipefail: invalid option")
+*.sh text eol=lf
