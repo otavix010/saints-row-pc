@@ -19,7 +19,7 @@
 .PARAMETER RefazerDe
   Refaz a partir desta etapa (por exemplo 3 depois de uma versão nova do port).
 .PARAMETER Jobs
-  Quantos núcleos usar na compilação (padrão: todos).
+  Quantos núcleos usar na compilação (padrão: todos, limitados pela memória livre).
 
 .EXAMPLE
   .\gerar.ps1 -Iso "D:\Jogos\jogo.iso"
@@ -36,6 +36,7 @@ $ProgressPreference = 'SilentlyContinue'
 # the message (reports 1357, 1400, 1453)
 trap { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }
 $R = $PSScriptRoot
+$JobsPedido = $Jobs
 if (-not $Jobs) { $Jobs = [Environment]::ProcessorCount }
 $OUT = Join-Path $R 'out\gerar'
 New-Item -ItemType Directory -Force $OUT | Out-Null
@@ -914,6 +915,20 @@ Etapa 4 '4_compilar' {
     # a script of its own, one command a line: cmd reads each line when it runs it, so the PATH the Visual Studio's
     # environment sets is the one the next lines see (and the whole build's output goes to the step's log)
     $script = Join-Path $OUT 'compilar.cmd'
+    # each parallel compile of the translated code reaches ~2.2 GB of memory (~35 GB committed with 16 jobs): without
+    # -Jobs, the free memory limits them before the cores do, as in the Linux generator (report 1524: an Athlon 3000G,
+    # 4 threads, with about 6 GB beside the integrated GPU's share, would run 4 at once)
+    $usar = $Jobs
+    if (-not $JobsPedido) {
+        $livre = 0
+        try { $livre = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch { }
+        if ($livre -gt 0) {
+            $pelaMem = [Math]::Max(1, [int][Math]::Floor($livre / 2.2))
+            if ($usar -gt $pelaMem) { $usar = $pelaMem }
+            Anotar $script:LOG ("memória livre {0:N1} GB: {1} de {2} núcleo(s) na compilação" -f $livre, $usar, $Jobs)
+        }
+    }
+    Msg "compilando com $usar núcleo(s) em paralelo (pode levar de 15 minutos a mais de uma hora na primeira vez)"
     # the paths CMake is given go with forward slashes: it writes the compiler's path as given into a .cmake file of its
     # own, and CMake 3.26 (the one older Visual Studio 2022 Build Tools bring) reads a backslash there as an escape,
     # "Invalid character escape '\O'" (report 1491). Forward slashes serve every version.
@@ -928,7 +943,7 @@ Etapa 4 '4_compilar' {
         "set `"PATH=$LLVM\bin;%PATH%`"",
         "cd /d `"$R`"",
         "cmake --preset win-amd64-release -DCMAKE_C_COMPILER=`"$llvmCm/bin/clang.exe`" -DCMAKE_CXX_COMPILER=`"$llvmCm/bin/clang++.exe`" -DCMAKE_PREFIX_PATH=`"$sdkCm`" -DPORT_CPU_NATIVO=ON || exit /b 1",
-        "cmake --build out\build\win-amd64-release --parallel $Jobs || exit /b 1"
+        "cmake --build out\build\win-amd64-release --parallel $usar || exit /b 1"
     )
     [IO.File]::WriteAllLines($script, $linhas, (New-Object Text.UTF8Encoding($false)))
     Exec "`"$script`""
