@@ -254,6 +254,17 @@ function Explicar-Iso([IO.FileStream]$f, [string]$iso) {
     if ($f.Length -lt 6GB) { return "$msg É menor que um disco de Xbox 360 completo (7 a 8 GB): o download pode estar incompleto." }
     return "$msg Não achamos o sistema de arquivos do disco; o download pode estar incompleto ou corrompido, ou não ser uma cópia do disco (GOD/XBLA não servem)."
 }
+# where the XDVDFS file system of an Xbox 360 image starts, or $null: the known layouts first, then any sector in the
+# first 512 MB (report 860: an image none of them matched)
+function Achar-Base([IO.FileStream]$f) {
+    $r = New-Object IO.BinaryReader($f)
+    foreach ($b in @(0, 0x18300000, 0xFD90000, 0x2080000, 0xFB20, 0x20600)) {
+        if ($b + 0x10000 + 28 -gt $f.Length) { continue }
+        $f.Position = $b + 0x10000
+        if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(20)) -eq 'MICROSOFT*XBOX*MEDIA') { return $b }
+    }
+    return Achar-Xdvdfs $f
+}
 function Ler-Xex([string]$iso, [string]$destino) {
     if (Test-Path -LiteralPath $iso -PathType Container) {
         Copy-Item -LiteralPath (Join-Path $iso 'default.xex') $destino -Force
@@ -262,14 +273,7 @@ function Ler-Xex([string]$iso, [string]$destino) {
     $f = [IO.File]::OpenRead($iso)
     try {
         $r = New-Object IO.BinaryReader($f)
-        $base = $null
-        # the known layouts first, then any sector in the first 512 MB (report 860: an image none of them matched)
-        foreach ($b in @(0, 0x18300000, 0xFD90000, 0x2080000, 0xFB20, 0x20600)) {
-            if ($b + 0x10000 + 28 -gt $f.Length) { continue }
-            $f.Position = $b + 0x10000
-            if ([Text.Encoding]::ASCII.GetString($r.ReadBytes(20)) -eq 'MICROSOFT*XBOX*MEDIA') { $base = $b; break }
-        }
-        if ($null -eq $base) { $base = Achar-Xdvdfs $f }
+        $base = Achar-Base $f
         if ($null -eq $base) { throw (Explicar-Iso $f $iso) }
         $f.Position = $base + 0x10000 + 20
         $raizSetor = $r.ReadUInt32(); $raizTam = $r.ReadUInt32()
@@ -474,6 +478,75 @@ function Conferir-Video {
 }
 Conferir-Video
 
+# ---------------------------------------------------------------------------- 2. jogo: a escolha (antes das ferramentas)
+# a folder picked instead of the .iso (report 148: the folder a download was unpacked to): the one image in it, two
+# folders down at most; else the game unpacked from its disc (report 214: the files of the disc, default.xex at the
+# top), the folder picked, one of the two above it (a folder of the disc picked, as its $SystemUpdate) or one two
+# folders down at most; neither, a message saying what the port reads (a Games on Demand folder is neither)
+function Achar-Extraido([string]$pasta) {
+    $acima = $pasta
+    for ($i = 0; $i -le 2 -and $acima; $i++) {
+        if (Test-Path -LiteralPath (Join-Path $acima 'default.xex') -PathType Leaf) { return @($acima) }
+        $acima = [IO.Path]::GetDirectoryName($acima)
+    }
+    return @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -Filter 'default.xex' -ErrorAction SilentlyContinue |
+             ForEach-Object { $_.DirectoryName })
+}
+if ($Iso -and (Test-Path -LiteralPath $Iso -PathType Container)) {
+    $pasta = $Iso
+    $imagens = @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Extension -in '.iso', '.xiso' })
+    $extraidos = @(if ($imagens.Count -eq 0) { Achar-Extraido $pasta })
+    if ($imagens.Count -eq 1) {
+        $Iso = $imagens[0].FullName
+        Msg "a .iso dentro da pasta escolhida: $Iso"
+    } elseif ($imagens.Count -gt 1) {
+        throw "a pasta escolhida tem $($imagens.Count) arquivos .iso; escolha o arquivo .iso do jogo (Escolher arquivo...): $(($imagens | ForEach-Object { $_.Name }) -join ', ')"
+    } elseif ($extraidos.Count -eq 1) {
+        $Iso = $extraidos[0]
+        Msg "o jogo extraído do disco: $Iso"
+    } elseif ($extraidos.Count -gt 1) {
+        throw "a pasta escolhida tem $($extraidos.Count) jogos extraídos (default.xex); escolha a pasta do jogo: $($extraidos -join ', ')"
+    } else {
+        # the PlayStation 3 edition of the game picked (report 1444: EBOOT.BIN, PIC1.PNG, SND0.AT3, LIC.DAT): said plainly
+        $ps3 = @(Get-ChildItem -LiteralPath $pasta -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Name -in 'EBOOT.BIN', 'PARAM.SFO', 'PS3_DISC.SFB', 'PS3_GAME' } |
+                 ForEach-Object { $_.Name.ToUpper() } | Select-Object -Unique)
+        if ($ps3.Count -or (Split-Path -Leaf $pasta) -in 'PS3_GAME', 'USRDIR') {
+            $vistos = if ($ps3.Count) { " (tem $($ps3 -join ', '))" } else { '' }
+            throw "a pasta escolhida é a versão de PlayStation 3 do jogo$vistos`: $pasta. Este port é feito a partir do jogo de Xbox 360: ele precisa da imagem do disco do Xbox 360 (um arquivo .iso, ou o .zip/.7z/.rar baixado com ela dentro) ou da pasta com os arquivos desse disco extraídos (com o default.xex). A versão de PS3 não serve."
+        }
+        # what the folder holds, the largest first, said in the message (report 1348: nothing told what was there)
+        $tem = @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+                 Sort-Object Length -Descending | Select-Object -First 6 |
+                 ForEach-Object { '{0} ({1:N0} MB)' -f $_.Name, ($_.Length / 1MB) })
+        $tem = if ($tem.Count) { "Os maiores arquivos dela: $($tem -join ', ')." } else { 'Ela não tem arquivos.' }
+        throw "a pasta escolhida não tem uma .iso nem o jogo extraído (default.xex): $pasta. $tem O port lê a imagem do disco do Xbox 360 (um arquivo .iso, ou o .zip/.7z/.rar baixado com ela dentro) ou a pasta com os arquivos do disco extraídos. Uma pasta no formato Games on Demand não serve."
+    }
+}
+# the .iso picked again (moved, or a copy elsewhere): checked again and written down, the jogar.cmd made again; the
+# translated and compiled code is kept (the same default.xex, which the check makes sure of)
+$isoTxt = Join-Path $OUT 'iso.txt'
+if ($Iso -and (Test-Path $isoTxt)) {
+    $antes = Get-Content $isoTxt -Encoding UTF8 | Select-Object -First 1
+    if ($antes -and -not [string]::Equals([IO.Path]::GetFullPath($antes), [IO.Path]::GetFullPath($Iso),
+                                          [StringComparison]::OrdinalIgnoreCase)) {
+        Msg "a .iso mudou: $Iso"
+        Remove-Item (Join-Path $OUT '2_jogo.ok'), (Join-Path $OUT '5_jogar.ok') -ErrorAction SilentlyContinue
+    }
+}
+# the disc picked, checked before the tools are fetched (reports 1536, 1538, 1539: a PS3 disc and an empty folder
+# were only told after a minute of downloads): the same messages as the step itself, in a second
+if (-not (Test-Path (Join-Path $OUT '2_jogo.ok')) -or ($RefazerDe -ge 1 -and $RefazerDe -le 2)) {
+    if (-not $Iso) { throw 'falta a .iso do jogo (-Iso)' }
+    if (-not (Test-Path -LiteralPath $Iso)) { throw "a .iso (ou a pasta do jogo) não existe: $Iso" }
+    if (Test-Path -LiteralPath $Iso -PathType Leaf) {
+        $f = [IO.File]::OpenRead($Iso)
+        try { if ($null -eq (Achar-Base $f)) { throw (Explicar-Iso $f $Iso) } }
+        finally { $f.Dispose() }
+    }
+}
+
 # ---------------------------------------------------------------------------- 1. ferramentas
 # done before but the tools this generator wants are not there (a newer SDK, a deleted folder): again
 if (-not (Test-Path (Join-Path $SDK 'bin\rexglue.exe')) -or -not (Test-Path (Join-Path $LLVM 'bin\clang++.exe'))) {
@@ -531,62 +604,6 @@ Etapa 1 '1_ferramentas' {
 }
 
 # ---------------------------------------------------------------------------- 2. jogo
-# a folder picked instead of the .iso (report 148: the folder a download was unpacked to): the one image in it, two
-# folders down at most; else the game unpacked from its disc (report 214: the files of the disc, default.xex at the
-# top), the folder picked, one of the two above it (a folder of the disc picked, as its $SystemUpdate) or one two
-# folders down at most; neither, a message saying what the port reads (a Games on Demand folder is neither)
-function Achar-Extraido([string]$pasta) {
-    $acima = $pasta
-    for ($i = 0; $i -le 2 -and $acima; $i++) {
-        if (Test-Path -LiteralPath (Join-Path $acima 'default.xex') -PathType Leaf) { return @($acima) }
-        $acima = [IO.Path]::GetDirectoryName($acima)
-    }
-    return @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -Filter 'default.xex' -ErrorAction SilentlyContinue |
-             ForEach-Object { $_.DirectoryName })
-}
-if ($Iso -and (Test-Path -LiteralPath $Iso -PathType Container)) {
-    $pasta = $Iso
-    $imagens = @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-                 Where-Object { $_.Extension -in '.iso', '.xiso' })
-    $extraidos = @(if ($imagens.Count -eq 0) { Achar-Extraido $pasta })
-    if ($imagens.Count -eq 1) {
-        $Iso = $imagens[0].FullName
-        Msg "a .iso dentro da pasta escolhida: $Iso"
-    } elseif ($imagens.Count -gt 1) {
-        throw "a pasta escolhida tem $($imagens.Count) arquivos .iso; escolha o arquivo .iso do jogo (Escolher arquivo...): $(($imagens | ForEach-Object { $_.Name }) -join ', ')"
-    } elseif ($extraidos.Count -eq 1) {
-        $Iso = $extraidos[0]
-        Msg "o jogo extraído do disco: $Iso"
-    } elseif ($extraidos.Count -gt 1) {
-        throw "a pasta escolhida tem $($extraidos.Count) jogos extraídos (default.xex); escolha a pasta do jogo: $($extraidos -join ', ')"
-    } else {
-        # the PlayStation 3 edition of the game picked (report 1444: EBOOT.BIN, PIC1.PNG, SND0.AT3, LIC.DAT): said plainly
-        $ps3 = @(Get-ChildItem -LiteralPath $pasta -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-                 Where-Object { $_.Name -in 'EBOOT.BIN', 'PARAM.SFO', 'PS3_DISC.SFB', 'PS3_GAME' } |
-                 ForEach-Object { $_.Name.ToUpper() } | Select-Object -Unique)
-        if ($ps3.Count -or (Split-Path -Leaf $pasta) -in 'PS3_GAME', 'USRDIR') {
-            $vistos = if ($ps3.Count) { " (tem $($ps3 -join ', '))" } else { '' }
-            throw "a pasta escolhida é a versão de PlayStation 3 do jogo$vistos`: $pasta. Este port é feito a partir do jogo de Xbox 360: ele precisa da imagem do disco do Xbox 360 (um arquivo .iso, ou o .zip/.7z/.rar baixado com ela dentro) ou da pasta com os arquivos desse disco extraídos (com o default.xex). A versão de PS3 não serve."
-        }
-        # what the folder holds, the largest first, said in the message (report 1348: nothing told what was there)
-        $tem = @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-                 Sort-Object Length -Descending | Select-Object -First 6 |
-                 ForEach-Object { '{0} ({1:N0} MB)' -f $_.Name, ($_.Length / 1MB) })
-        $tem = if ($tem.Count) { "Os maiores arquivos dela: $($tem -join ', ')." } else { 'Ela não tem arquivos.' }
-        throw "a pasta escolhida não tem uma .iso nem o jogo extraído (default.xex): $pasta. $tem O port lê a imagem do disco do Xbox 360 (um arquivo .iso, ou o .zip/.7z/.rar baixado com ela dentro) ou a pasta com os arquivos do disco extraídos. Uma pasta no formato Games on Demand não serve."
-    }
-}
-# the .iso picked again (moved, or a copy elsewhere): checked again and written down, the jogar.cmd made again; the
-# translated and compiled code is kept (the same default.xex, which the check makes sure of)
-$isoTxt = Join-Path $OUT 'iso.txt'
-if ($Iso -and (Test-Path $isoTxt)) {
-    $antes = Get-Content $isoTxt -Encoding UTF8 | Select-Object -First 1
-    if ($antes -and -not [string]::Equals([IO.Path]::GetFullPath($antes), [IO.Path]::GetFullPath($Iso),
-                                          [StringComparison]::OrdinalIgnoreCase)) {
-        Msg "a .iso mudou: $Iso"
-        Remove-Item (Join-Path $OUT '2_jogo.ok'), (Join-Path $OUT '5_jogar.ok') -ErrorAction SilentlyContinue
-    }
-}
 Etapa 2 '2_jogo' {
     if (-not $Iso) { throw 'falta a .iso do jogo (-Iso)' }
     if (-not (Test-Path -LiteralPath $Iso)) { throw "a .iso (ou a pasta do jogo) não existe: $Iso" }
