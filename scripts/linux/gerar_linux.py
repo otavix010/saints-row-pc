@@ -198,22 +198,24 @@ def explicar_iso(f, tamanho, iso):
     return f'{texto} Não achamos o sistema de arquivos do disco; o download pode estar incompleto ou corrompido, ou não ser uma cópia do disco (GOD/XBLA não servem).'
 
 
+def achar_base(f, tamanho):
+    # where the XDVDFS file system starts, or None: the known layouts first, then any sector in the first 512 MB
+    for b in (0, 0x18300000, 0xFD90000, 0x2080000, 0xFB20, 0x20600):
+        if b + 0x10000 + 28 > tamanho:
+            continue
+        f.seek(b + 0x10000)
+        if f.read(20) == MARCA:
+            return b
+    return achar_xdvdfs(f, tamanho)
+
+
 def ler_xex(iso, destino):
     if os.path.isdir(iso):
         Path(destino).write_bytes(Path(iso, 'default.xex').read_bytes())
         return
     tamanho = os.path.getsize(iso)
     with open(iso, 'rb') as f:
-        base = None
-        for b in (0, 0x18300000, 0xFD90000, 0x2080000, 0xFB20, 0x20600):
-            if b + 0x10000 + 28 > tamanho:
-                continue
-            f.seek(b + 0x10000)
-            if f.read(20) == MARCA:
-                base = b
-                break
-        if base is None:
-            base = achar_xdvdfs(f, tamanho)
+        base = achar_base(f, tamanho)
         if base is None:
             raise Erro(explicar_iso(f, tamanho, iso))
         f.seek(base + 0x10000 + 20)
@@ -387,13 +389,23 @@ def arquivos_ate(pasta, fundo):
             yield Path(raiz, n)
 
 
+def conferir_imagem(iso):
+    # the image picked, checked before the tools are fetched (reports 1536, 1538, 1539): the step's own message
+    tamanho = os.path.getsize(iso)
+    with open(iso, 'rb') as f:
+        if achar_base(f, tamanho) is None:
+            raise Erro(explicar_iso(f, tamanho, iso))
+
+
 def cmd_iso(iso):
     if not os.path.isdir(iso):
+        conferir_imagem(iso)
         print(iso)
         return
     pasta = iso
     imagens = [p for p in arquivos_ate(pasta, 2) if p.suffix.lower() in ('.iso', '.xiso')]
     if len(imagens) == 1:
+        conferir_imagem(str(imagens[0]))
         msg(f'a .iso dentro da pasta escolhida: {imagens[0]}')
         print(imagens[0])
         return

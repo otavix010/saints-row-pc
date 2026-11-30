@@ -314,13 +314,9 @@ ferramentas() {
     exec 9>&-
     cd "$R" || exit 1
 }
-# feito antes, mas as ferramentas que este gerador quer não estão lá (um SDK novo, uma pasta apagada): de novo
-if [ ! -f "$SDK/bin/rexglue.exe" ] || [ ! -x "$LLVM/bin/clang" ] || [ ! -d "$F/winsdk/crt/include" ] || [ ! -x "$F/cmake/bin/cmake" ] || [ ! -x "$F/ninja" ]; then
-    rm -f "$OUT/1_ferramentas.ok"
-fi
-etapa 1_ferramentas ferramentas
-
-# ---------------------------------------------------------------------------- 2. jogo
+# ---------------------------------------------------------------------------- 2. jogo: a escolha (antes das ferramentas)
+# conferida antes de baixar as ferramentas (reports 1536, 1538 e 1539: um disco de PS3 e uma pasta vazia só eram ditos
+# depois de um minuto de downloads): as mesmas mensagens da etapa, em um segundo
 ISO_TXT=$OUT/iso.txt
 if [ -n "$ISO" ]; then
     [ -e "$ISO" ] || falha "a .iso (ou a pasta do jogo) não existe: $ISO"
@@ -335,6 +331,17 @@ if [ -n "$ISO" ]; then
         rm -f "$OUT/2_jogo.ok" "$OUT/5_jogar.ok"
     fi
 fi
+if [ ! -f "$OUT/2_jogo.ok" ] || { [ -n "$DE" ] && [ ! "2_jogo" \< "$DE" ]; }; then
+    [ -n "$ISO" ] || falha 'falta a .iso do jogo (--iso)'
+fi
+
+# feito antes, mas as ferramentas que este gerador quer não estão lá (um SDK novo, uma pasta apagada): de novo
+if [ ! -f "$SDK/bin/rexglue.exe" ] || [ ! -x "$LLVM/bin/clang" ] || [ ! -d "$F/winsdk/crt/include" ] || [ ! -x "$F/cmake/bin/cmake" ] || [ ! -x "$F/ninja" ]; then
+    rm -f "$OUT/1_ferramentas.ok"
+fi
+etapa 1_ferramentas ferramentas
+
+# ---------------------------------------------------------------------------- 2. jogo
 jogo() {
     [ -n "$ISO" ] || falha 'falta a .iso do jogo (--iso)'
     mkdir -p "$R/assets"
