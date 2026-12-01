@@ -476,6 +476,31 @@ function Conferir-Video {
     $nomes = if ($placas.Count) { ($placas | ForEach-Object { $_.Nome }) -join ', ' } else { 'nenhuma (só o vídeo básico do Windows)' }
     throw "a placa de vídeo deste PC não tem Direct3D 12, que o jogo precisa para abrir: $nomes. O port precisa de uma placa de vídeo com DirectX 12 (nível 11_0 ou mais). Se o PC tem outra placa de vídeo, confira se o driver dela está instalado e atualizado. A geração parou aqui, antes de baixar e compilar."
 }
+
+# ---------------------------------------------------------------------------- the processor
+# The engine (translator, runtime and the game) is built with -msse4.1 and has SSSE3 too: on a processor without them
+# the first engine binary dies in its DLL start with 0xC0000142 at 3_traducao (reports 1546/1547: a Phenom II X4,
+# after the whole download). Asked of Windows (PF_SSSE3 = 36, PF_SSE4_1 = 37) before anything is downloaded. A Windows
+# older than 11 might not know these two flags and answer "no" for any processor, so there a "no" is only said.
+function Conferir-Cpu {
+    try {
+        if (-not ('OtxCpu' -as [type])) {
+            Add-Type -TypeDefinition 'public static class OtxCpu { [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint f); }'
+        }
+        $ssse3 = [OtxCpu]::IsProcessorFeaturePresent(36)
+        $sse41 = [OtxCpu]::IsProcessorFeaturePresent(37)
+    } catch { Msg "processador: não foi possível conferir o SSE4.1 ($($_.Exception.Message)); seguindo"; return }
+    if ($ssse3 -and $sse41) { return }
+    $nome = 'desconhecido'
+    try { $nome = ((Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name).Trim() } catch { }
+    $build = [Environment]::OSVersion.Version.Build
+    if ($build -lt 22000) {
+        Msg "processador: $nome; o Windows (build $build) respondeu SSSE3=$ssse3 SSE4.1=$sse41, mas pode não conhecer essas perguntas; seguindo"
+        return
+    }
+    throw "o processador deste PC ($nome) não tem todas as instruções SSSE3 e SSE4.1, que o port usa (o tradutor e o jogo dependem delas). Servem os processadores Intel Core 2 de 45 nm (2008) em diante e qualquer Core i, e os AMD FX (2011) em diante e qualquer Ryzen; Phenom, Athlon II e anteriores não têm essas instruções. A geração parou aqui, antes de baixar e compilar."
+}
+Conferir-Cpu
 Conferir-Video
 
 # ---------------------------------------------------------------------------- 2. jogo: a escolha (antes das ferramentas)

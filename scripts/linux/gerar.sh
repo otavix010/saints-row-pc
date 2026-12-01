@@ -54,6 +54,17 @@ for v in PROJETO TITULO SDK_VERSAO SDK_SHA SDK_URLS; do
 done
 [ -f "$AJ" ] || falha 'falta o scripts/linux/gerar_linux.py (o port está incompleto: baixe de novo)'
 
+# o processador: o motor (tradutor, runtime e o jogo) é compilado com -msse4.1 e usa SSSE3; sem elas o primeiro binário
+# do motor morre ao carregar, na 3_traducao (reports 1546/1547: um Phenom II, depois de todos os downloads). Conferido
+# antes de baixar qualquer coisa; sem /proc/cpuinfo legível, segue
+if [ -r /proc/cpuinfo ] && grep -q '^flags' /proc/cpuinfo; then
+    _flags=$(grep -m1 '^flags' /proc/cpuinfo)
+    if ! grep -qw ssse3 <<< "$_flags" || ! grep -qw sse4_1 <<< "$_flags"; then
+        _cpu=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')
+        falha "o processador deste PC (${_cpu:-desconhecido}) não tem todas as instruções SSSE3 e SSE4.1, que o port usa (o tradutor e o jogo dependem delas). Servem os processadores Intel Core 2 de 45 nm (2008) em diante e qualquer Core i, e os AMD FX (2011) em diante e qualquer Ryzen; Phenom, Athlon II e anteriores não têm essas instruções. A geração parou aqui, antes de baixar e compilar."
+    fi
+fi
+
 # roda um programa com a saída no log; falhando, mostra as últimas linhas dele (vão para o report do launcher)
 ex() {
     echo "> $*" >> "$LOG"
