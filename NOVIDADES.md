@@ -4,6 +4,14 @@ O Otavix Launcher mostra este arquivo na página "Novidades" do jogo. Cada atual
 "## <data> · <versão>" e o texto em português (### pt), inglês (### en) e, quando houver, espanhol (### es).
 As mais novas ficam em cima.
 
+## 05/12/2026 · engine 1.0.9
+### pt
+- **Cache de shaders:** os pipelines gráficos montados durante o jogo voltam a ser guardados de uma sessão para a outra (da segunda vez que o jogo abria em diante, eles deixavam de ser gravados), o que reduz os engasgos de compilação nas sessões seguintes.
+### en
+- **Shader cache:** the graphics pipelines built during play are saved from one session to the next again (from the second launch onward they were no longer written), which reduces compilation stutter in later sessions.
+### es
+- **Caché de shaders:** los pipelines gráficos creados durante el juego vuelven a guardarse de una sesión a la siguiente (a partir de la segunda vez que se abría el juego dejaban de grabarse), lo que reduce los tirones de compilación en las sesiones siguientes.
+
 ## 27/11/2026 · resolução
 ### pt
 - **Resolução:** aberto sem o launcher, o jogo usa 1x (720p interno), o mesmo padrão do launcher; uma escala escolhida no opcoes.toml continua valendo.
