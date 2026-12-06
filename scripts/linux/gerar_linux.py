@@ -389,12 +389,73 @@ def arquivos_ate(pasta, fundo):
             yield Path(raiz, n)
 
 
+# the port's own folder picked in the disc field (reports 1562, 1563, 1564, 1589): a generated port keeps its copy of
+# default.xex in its assets folder, which was taken for the game unpacked from its disc; a port's folder (or a file
+# in it), or the folder that holds the ports, is said in the first words of the message, with what to pick instead
+PORT = Path(__file__).resolve().parents[2]
+
+
+def eh_port(d):
+    return os.path.isfile(os.path.join(d, 'config', 'jogo.txt')) and any(Path(d).glob('*_manifest.toml'))
+
+
+def port_que_contem(caminho):
+    d = os.path.abspath(caminho)
+    while True:
+        if os.path.isdir(d) and eh_port(d):
+            return d
+        pai = os.path.dirname(d)
+        if pai == d:
+            return None
+        d = pai
+
+
+def copia_do_port(pasta):
+    """A port's own copy of default.xex (its assets folder): not a game unpacked from its disc."""
+    return os.path.basename(pasta.rstrip('/')) == 'assets' and eh_port(os.path.dirname(pasta.rstrip('/')))
+
+
+def erro_pasta_do_port(escolhida):
+    try:
+        titulo = ler_jogo(PORT / 'config' / 'jogo.txt').get('titulo', 'jogo')
+    except OSError:
+        titulo = 'jogo'
+    pedido = f'No campo do disco, escolha a .iso do Xbox 360 do {titulo} (a imagem do disco do jogo), ou a pasta onde ela está'
+    port = port_que_contem(escolhida)
+    if port:
+        qual = ('do próprio port' if os.path.realpath(port) == os.path.realpath(PORT)
+                else f'de outro port ({os.path.basename(port)})')
+        # a file of the port (not an image the player put there, which gets the usual check of the image)
+        if os.path.isfile(escolhida):
+            if os.path.splitext(escolhida)[1].lower() in ('.iso', '.xiso'):
+                return None
+            return (f'o arquivo escolhido é {qual}, não a imagem do disco do jogo: {escolhida} (dentro de {port}, a pasta '
+                    f'onde o launcher guarda o código do port e o que a geração cria). {pedido}.')
+        return (f'a pasta escolhida é a {qual}, não a do jogo: {escolhida} (a pasta onde o launcher guarda o código do '
+                f'port e o que a geração cria; o jogo não fica nela). {pedido}, fora da pasta do port.')
+    if not os.path.isdir(escolhida):
+        return None
+    # the ports one or two folders down (Get-ChildItem -Directory -Recurse -Depth 1)
+    base, ports = len(Path(escolhida).parts), []
+    for raiz, dirs, _ in os.walk(escolhida):
+        fundo = len(Path(raiz).parts) - base
+        if fundo >= 1 and eh_port(raiz):
+            ports.append(os.path.basename(raiz))
+            dirs[:] = []
+        elif fundo >= 2:
+            dirs[:] = []
+    ports.sort()
+    if ports:
+        return f'a pasta escolhida tem as pastas dos ports do launcher ({", ".join(ports)}), não o jogo: {escolhida}. {pedido}.'
+    return None
+
+
 def conferir_imagem(iso):
     # the image picked, checked before the tools are fetched (reports 1536, 1538, 1539): the step's own message
     tamanho = os.path.getsize(iso)
     with open(iso, 'rb') as f:
         if achar_base(f, tamanho) is None:
-            raise Erro(explicar_iso(f, tamanho, iso))
+            raise Erro(erro_pasta_do_port(iso) or explicar_iso(f, tamanho, iso))
 
 
 def cmd_iso(iso):
@@ -411,13 +472,16 @@ def cmd_iso(iso):
         return
     if len(imagens) > 1:
         raise Erro(f'a pasta escolhida tem {len(imagens)} arquivos .iso; escolha o arquivo .iso do jogo (Escolher arquivo...): {", ".join(p.name for p in imagens)}')
-    extraidos = achar_extraido(pasta)
+    extraidos = [e for e in achar_extraido(pasta) if not copia_do_port(e)]
     if len(extraidos) == 1:
         msg(f'o jogo extraído do disco: {extraidos[0]}')
         print(extraidos[0])
         return
     if len(extraidos) > 1:
         raise Erro(f'a pasta escolhida tem {len(extraidos)} jogos extraídos (default.xex); escolha a pasta do jogo: {", ".join(extraidos)}')
+    do_port = erro_pasta_do_port(pasta)
+    if do_port:
+        raise Erro(do_port)
     ps3 = sorted({p.name.upper() for p in arquivos_ate(pasta, 2) if p.name.upper() in ('EBOOT.BIN', 'PARAM.SFO', 'PS3_DISC.SFB')} |
                  {d.upper() for _, ds, _ in os.walk(pasta) for d in ds if d.upper() == 'PS3_GAME'})
     if ps3 or os.path.basename(pasta.rstrip('/')) in ('PS3_GAME', 'USRDIR'):

@@ -517,11 +517,51 @@ function Achar-Extraido([string]$pasta) {
     return @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -Filter 'default.xex' -ErrorAction SilentlyContinue |
              ForEach-Object { $_.DirectoryName })
 }
+# the port's own folder picked in the disc field (reports 1562, 1563, 1564, 1589): a generated port keeps its copy of
+# default.xex in its assets folder, which was taken for the game unpacked from its disc; a port's folder (or a file
+# in it), or the folder that holds the ports, is said in the first words of the message, with what to pick instead
+function Eh-Port([string]$d) {
+    if (-not (Test-Path -LiteralPath (Join-Path $d 'config\jogo.txt') -PathType Leaf)) { return $false }
+    return [bool](Get-ChildItem -LiteralPath $d -Filter '*_manifest.toml' -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+}
+function Port-Que-Contem([string]$caminho) {
+    $d = [IO.Path]::GetFullPath($caminho).TrimEnd('\', '/')
+    while ($d) {
+        if ((Test-Path -LiteralPath $d -PathType Container) -and (Eh-Port $d)) { return $d }
+        $d = [IO.Path]::GetDirectoryName($d)
+    }
+    return $null
+}
+function Erro-Pasta-Do-Port([string]$escolhida) {
+    $pedido = "No campo do disco, escolha a .iso do Xbox 360 do $($JOGO['titulo']) (a imagem do disco do jogo), ou a pasta onde ela está"
+    $port = Port-Que-Contem $escolhida
+    $qual = ''
+    if ($port) {
+        $qual = if ([string]::Equals($port, $R.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { 'do próprio port' }
+                else { "de outro port ($(Split-Path -Leaf $port))" }
+    }
+    # a file of the port (not an image the player put there, which gets the usual check of the image)
+    if ($port -and (Test-Path -LiteralPath $escolhida -PathType Leaf)) {
+        if ([IO.Path]::GetExtension($escolhida) -in '.iso', '.xiso') { return $null }
+        return "o arquivo escolhido é $qual, não a imagem do disco do jogo: $escolhida (dentro de $port, a pasta onde o launcher guarda o código do port e o que a geração cria). $pedido."
+    }
+    if ($port) {
+        return "a pasta escolhida é a $qual, não a do jogo: $escolhida (a pasta onde o launcher guarda o código do port e o que a geração cria; o jogo não fica nela). $pedido, fora da pasta do port."
+    }
+    $ports = @(Get-ChildItem -LiteralPath $escolhida -Directory -Recurse -Depth 1 -ErrorAction SilentlyContinue |
+               Where-Object { Eh-Port $_.FullName } | ForEach-Object { $_.Name })
+    if ($ports.Count) {
+        return "a pasta escolhida tem as pastas dos ports do launcher ($($ports -join ', ')), não o jogo: $escolhida. $pedido."
+    }
+    return $null
+}
 if ($Iso -and (Test-Path -LiteralPath $Iso -PathType Container)) {
     $pasta = $Iso
     $imagens = @(Get-ChildItem -LiteralPath $pasta -File -Recurse -Depth 2 -ErrorAction SilentlyContinue |
                  Where-Object { $_.Extension -in '.iso', '.xiso' })
-    $extraidos = @(if ($imagens.Count -eq 0) { Achar-Extraido $pasta })
+    # a port's own copy of default.xex (its assets folder) is not a game unpacked from its disc
+    $extraidos = @(@(if ($imagens.Count -eq 0) { Achar-Extraido $pasta }) | Where-Object {
+                   -not ((Split-Path -Leaf $_) -eq 'assets' -and (Eh-Port (Split-Path -Parent $_))) })
     if ($imagens.Count -eq 1) {
         $Iso = $imagens[0].FullName
         Msg "a .iso dentro da pasta escolhida: $Iso"
@@ -533,6 +573,8 @@ if ($Iso -and (Test-Path -LiteralPath $Iso -PathType Container)) {
     } elseif ($extraidos.Count -gt 1) {
         throw "a pasta escolhida tem $($extraidos.Count) jogos extraídos (default.xex); escolha a pasta do jogo: $($extraidos -join ', ')"
     } else {
+        $doPort = Erro-Pasta-Do-Port $pasta
+        if ($doPort) { throw $doPort }
         # the PlayStation 3 edition of the game picked (report 1444: EBOOT.BIN, PIC1.PNG, SND0.AT3, LIC.DAT): said plainly
         $ps3 = @(Get-ChildItem -LiteralPath $pasta -Recurse -Depth 2 -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -in 'EBOOT.BIN', 'PARAM.SFO', 'PS3_DISC.SFB', 'PS3_GAME' } |
@@ -567,7 +609,12 @@ if (-not (Test-Path (Join-Path $OUT '2_jogo.ok')) -or ($RefazerDe -ge 1 -and $Re
     if (-not (Test-Path -LiteralPath $Iso)) { throw "a .iso (ou a pasta do jogo) não existe: $Iso" }
     if (Test-Path -LiteralPath $Iso -PathType Leaf) {
         $f = [IO.File]::OpenRead($Iso)
-        try { if ($null -eq (Achar-Base $f)) { throw (Explicar-Iso $f $Iso) } }
+        try {
+            if ($null -eq (Achar-Base $f)) {
+                $doPort = Erro-Pasta-Do-Port $Iso
+                throw $(if ($doPort) { $doPort } else { Explicar-Iso $f $Iso })
+            }
+        }
         finally { $f.Dispose() }
     }
 }
