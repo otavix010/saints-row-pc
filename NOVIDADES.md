@@ -4,6 +4,17 @@ O Otavix Launcher mostra este arquivo na página "Novidades" do jogo. Cada atual
 "## <data> · <versão>" e o texto em português (### pt), inglês (### en) e, quando houver, espanhol (### es).
 As mais novas ficam em cima.
 
+## 06/12/2026 · engine 1.0.10
+### pt
+- **Som:** num PC sem saída de som (sem dispositivo de áudio, ou com ele desligado), o jogo abre e segue mudo, em vez de fechar logo na abertura.
+- **Linux:** o gerador também acha os Protons da Steam com espaço no nome da pasta (como o "Proton - Experimental") e não usa mais um Proton antigo demais; nesse caso, ele diz o que instalar.
+### en
+- **Sound:** on a PC with no sound output (no audio device, or with it disabled), the game opens and runs muted instead of closing right after launch.
+- **Linux:** the generator now also finds Steam's Protons with spaces in the folder name (such as "Proton - Experimental") and no longer uses a Proton that is too old; in that case, it says what to install.
+### es
+- **Sonido:** en un PC sin salida de sonido (sin dispositivo de audio, o con él desactivado), el juego abre y sigue sin sonido, en lugar de cerrarse al iniciar.
+- **Linux:** el generador ahora también encuentra los Proton de Steam con espacios en el nombre de la carpeta (como "Proton - Experimental") y ya no usa un Proton demasiado antiguo; en ese caso, indica qué instalar.
+
 ## 05/12/2026 · engine 1.0.9
 ### pt
 - **Cache de shaders:** os pipelines gráficos montados durante o jogo voltam a ser guardados de uma sessão para a outra (da segunda vez que o jogo abria em diante, eles deixavam de ser gravados), o que reduz os engasgos de compilação nas sessões seguintes.
