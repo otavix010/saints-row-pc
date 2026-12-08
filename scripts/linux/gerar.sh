@@ -14,7 +14,9 @@
 # Proton mais novo da Steam.
 set -u -o pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd)
-case "$R" in *' '*) echo "[gerar] ERRO: coloque o port numa pasta sem espaços (agora: $R)"; exit 1 ;; esac
+# nem espaço nem apóstrofo no caminho: as ferramentas (xargs, as flags do CMake, o wine) os tomariam por separador
+# ou aspas (report 1613: D:\Asura's.Wrath no Windows; aqui o xargs parava em "unmatched single quote")
+case "$R" in *[\ \']*) echo "[gerar] ERRO: coloque o port numa pasta sem espaços nem apóstrofos (') no caminho (agora: $R)"; exit 1 ;; esac
 OUT=$R/out/gerar_linux; mkdir -p "$OUT"
 LOG=$OUT/gerar.log
 ISO=''; DE=''; JOBS=''
