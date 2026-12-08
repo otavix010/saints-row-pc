@@ -1023,6 +1023,10 @@ Etapa 4 '4_compilar' {
     # "Invalid character escape '\O'" (report 1491). Forward slashes serve every version.
     $llvmCm = $LLVM -replace '\\', '/'
     $sdkCm = $SDK -replace '\\', '/'
+    # the link's response file (.rsp) holds the object paths as Windows writes them, unquoted unless they have a space;
+    # clang++ reads it with a shell's quoting rules by default, so an apostrophe in the folder ("D:\Asura's.Wrath",
+    # report 1613) was taken for a quote and glued two paths into one: "no such file or directory". Read the Windows way.
+    $rspWin = '-DCMAKE_EXE_LINKER_FLAGS_INIT=--rsp-quoting=windows -DCMAKE_SHARED_LINKER_FLAGS_INIT=--rsp-quoting=windows'
     # a PATH entry in quotes ("C:\Program Files (x86)\...", left by some installers) turns the parentheses loose in
     # VsDevCmd.bat's if blocks: "\NVIDIA was unexpected at this time" (report 1392). Windows reads PATH without them.
     $linhas = @(
@@ -1031,7 +1035,7 @@ Etapa 4 '4_compilar' {
         "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=amd64 -host_arch=amd64 >nul",
         "set `"PATH=$LLVM\bin;%PATH%`"",
         "cd /d `"$R`"",
-        "cmake --preset win-amd64-release -DCMAKE_C_COMPILER=`"$llvmCm/bin/clang.exe`" -DCMAKE_CXX_COMPILER=`"$llvmCm/bin/clang++.exe`" -DCMAKE_PREFIX_PATH=`"$sdkCm`" -DPORT_CPU_NATIVO=ON || exit /b 1",
+        "cmake --preset win-amd64-release -DCMAKE_C_COMPILER=`"$llvmCm/bin/clang.exe`" -DCMAKE_CXX_COMPILER=`"$llvmCm/bin/clang++.exe`" -DCMAKE_PREFIX_PATH=`"$sdkCm`" -DPORT_CPU_NATIVO=ON $rspWin || exit /b 1",
         "cmake --build out\build\win-amd64-release --parallel $usar || exit /b 1"
     )
     [IO.File]::WriteAllLines($script, $linhas, (New-Object Text.UTF8Encoding($false)))
