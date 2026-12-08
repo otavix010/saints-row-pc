@@ -4,6 +4,14 @@ O Otavix Launcher mostra este arquivo na página "Novidades" do jogo. Cada atual
 "## <data> · <versão>" e o texto em português (### pt), inglês (### en) e, quando houver, espanhol (### es).
 As mais novas ficam em cima.
 
+## 08/12/2026 · engine 1.0.11
+### pt
+- **Diagnóstico:** nova opção avançada (d3d12_dred, desligada por padrão) que, se a placa de vídeo parar de responder, grava no log do jogo o que ela executava naquele momento. Serve para investigar esse tipo de fechamento; desligada, nada muda.
+### en
+- **Diagnostics:** new advanced option (d3d12_dred, off by default) that, if the graphics card stops responding, writes to the game's log what it was running at that moment. It helps investigate this kind of crash; when it is off, nothing changes.
+### es
+- **Diagnóstico:** nueva opción avanzada (d3d12_dred, desactivada por defecto) que, si la tarjeta gráfica deja de responder, guarda en el registro del juego lo que estaba ejecutando en ese momento. Sirve para investigar este tipo de cierre; desactivada, no cambia nada.
+
 ## 06/12/2026 · engine 1.0.10
 ### pt
 - **Som:** num PC sem saída de som (sem dispositivo de áudio, ou com ele desligado), o jogo abre e segue mudo, em vez de fechar logo na abertura.
