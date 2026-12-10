@@ -51,6 +51,14 @@ SHA_DEB_ICU67=2bf5c46254f527865bfd6368e1120908755fa57d83634bd7d316c9b3cfd57303
 
 msg() { echo "[gerar] $*" | tee -a "$LOG"; }
 falha() { echo "[gerar] ERRO: $*" | tee -a "$LOG"; exit 1; }
+# o prefixo do Proton (out/proton) é feito de links simbólicos: num disco que não os aceita (exFAT, FAT) o script do
+# Proton para no os.symlink e o passo 3 cai em "could not load kernel32.dll" (report 1625). Testa antes de tudo
+[ -w "$OUT" ] || falha "não consigo gravar na pasta do port (agora: $R): confira as permissões dela"
+L=$OUT/.teste_link; rm -f "$L"
+if ln -s gerar.log "$L" 2>/dev/null && [ -L "$L" ]; then rm -f "$L"; else
+    rm -f "$L"
+    falha "a pasta do port fica num disco que não aceita links simbólicos (como exFAT ou FAT), e o Proton precisa deles (agora: $R). Mova o port (pelo launcher: a pasta Otavix-Launcher inteira) para a sua pasta pessoal ou para um disco ext4 ou btrfs e gere de novo"
+fi
 for v in PROJETO TITULO SDK_VERSAO SDK_SHA SDK_URLS; do
     [ -n "${!v}" ] || falha "não achei $v no port (o port está incompleto: baixe de novo)"
 done
